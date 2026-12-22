@@ -1,0 +1,52 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  # Instagram/YouTube o'zgarganda yt-dlp eskiradi: har dushanba image'ni yangi yt-dlp bilan qayta quramiz
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+# Bir vaqtda faqat bitta deploy
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Serverda yangilash
+        uses: appleboy/ssh-action@v1
+        env:
+          NO_CACHE: ${{ github.event_name == 'schedule' }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          envs: NO_CACHE
+          script: |
+            set -e
+            cd "${{ secrets.DEPLOY_PATH }}"
+            git pull --ff-only
+            if [ "$NO_CACHE" = "true" ]; then
+              docker compose build --no-cache --pull
+            else
+              docker compose build
+            fi
+            docker compose up -d
+            docker image prune -f
